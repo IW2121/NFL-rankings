@@ -905,26 +905,71 @@ function applyFeed(d){
   syncRecs();
   if(d.asof){ASOF=d.asof;var ms=Date.parse(d.asofIso);if(ms)ASOF_MS=ms}
 }
+var ESPN='https://site.api.espn.com/apis/site/v2/sports/football/nfl';
+var ECATS=['passing','rushing','receiving','defensive','interceptions','kicking','punting'];
+function eNum(x){var n=parseFloat(String(x).split(' ')[0]);return isNaN(n)?0:Math.trunc(n)}
+function eFlt(x){var n=parseFloat(x);return isNaN(n)?0:n}
+function ePair(v,i){var p=String(v||'').replace('/','-').split('-');return p.length>i?eNum(p[i]):0}
+function eStats(tb,ob){
+  var s={},o={};(tb.statistics||[]).forEach(function(x){s[x.name]=x.displayValue||''});(ob.statistics||[]).forEach(function(x){o[x.name]=x.displayValue||''});
+  return {yds:eNum(s.totalYards),pas:eNum(s.netPassingYards),rus:eNum(s.rushingYards),fd:eNum(s.firstDowns),to:eNum(s.turnovers),pen:ePair(s.totalPenaltiesYards,1),sck:ePair(o.sacksYardsLost,0),poss:s.possessionTime||'0:00',ypp:eFlt(s.yardsPerPlay)};
+}
+function ePlayers(sm,ha,aa){
+  var L={},T={};
+  try{(sm.boxscore&&sm.boxscore.players||[]).forEach(function(tb){
+    var ab=(tb.team||{}).abbreviation,out=T[ab]=T[ab]||{};
+    (tb.statistics||[]).forEach(function(c){if(ECATS.indexOf(c.name)<0)return;L[c.name]=L[c.name]||(c.labels||[]);
+      var rows=out[c.name]=out[c.name]||[];
+      (c.athletes||[]).forEach(function(a){var at=a.athlete||{};rows.push([at.displayName||'?',(at.position||{}).abbreviation||'',(a.stats||[]).map(String)])})})})}catch(e){}
+  if(!Object.keys(L).length)return null;
+  return {L:L,h:T[ha]||{},a:T[aa]||{}};
+}
+async function eGet(url,ms){var c=new AbortController(),t=setTimeout(function(){c.abort()},ms||12000);try{var r=await fetch(url,{signal:c.signal,cache:'no-store'});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t)}}
+async function espnFeed(){
+  var now=Date.now(),days=[];
+  for(var i=-4;i<=1;i++){var d=new Date(now+i*864e5);days.push(d.getUTCFullYear()+('0'+(d.getUTCMonth()+1)).slice(-2)+('0'+d.getUTCDate()).slice(-2))}
+  var res=await Promise.all(days.map(function(x){return eGet(ESPN+'/scoreboard?dates='+x).catch(function(){return null})}));
+  var seen={},evs=[];res.forEach(function(r){if(r)(r.events||[]).forEach(function(e){if(!seen[e.id]){seen[e.id]=1;evs.push(e)}})});
+  if(!evs.length)return null;
+  var games=await Promise.all(evs.map(async function(ev){
+    var comp=ev.competitions[0],home=comp.competitors.filter(function(c){return c.homeAway==='home'})[0],away=comp.competitors.filter(function(c){return c.homeAway==='away'})[0];
+    var state=ev.status.type.state;if(state==='pre')return null;
+    var g={h:home.team.displayName,a:away.team.displayName,sh:eNum(home.score),sa:eNum(away.score),st:state==='post'?'F':'L',t:new Date(ev.date).toISOString().replace('.000','')};
+    if(state==='post'){g.q='Final';g.clk=''}else if(ev.status.type.name==='STATUS_HALFTIME'){g.q='Halftime';g.clk=''}
+    else{var p=ev.status.period||0;g.q=p<=4?'Q'+p:'OT';g.clk=ev.status.displayClock||''}
+    function lines(c){var v=(c.linescores||[]).map(function(x){return parseInt(x.value,10)||0});var n=state==='post'?Math.max(4,v.length):4;while(v.length<n)v.push(null);return v.slice(0,n)}
+    g.hq=lines(home);g.aq=lines(away);g.per=g.hq.map(function(_,i){return i<4?'Q'+(i+1):'OT'});
+    var sm=null;try{sm=await eGet(ESPN+'/summary?event='+ev.id)}catch(e){}
+    var zero={yds:0,pas:0,rus:0,fd:0,to:0,pen:0,sck:0,poss:'0:00',ypp:0};g.ht=g.at=zero;g.plays=[];
+    if(sm){
+      try{var tm=(sm.boxscore||{}).teams||[],th=tm.filter(function(t){return t.homeAway==='home'})[0],ta=tm.filter(function(t){return t.homeAway==='away'})[0];
+        if(th&&ta){g.ht=eStats(th,ta);g.at=eStats(ta,th)}}catch(e){}
+      var ha=home.team.abbreviation,aa=away.team.abbreviation;
+      try{g.plays=(sm.scoringPlays||[]).map(function(p){var per=(p.period||{}).number||0,q=per<=4?'Q'+per:'OT';return q+' '+((p.clock||{}).displayValue||'')+': '+String(p.text||'').trim()+' ('+ha+' '+(p.homeScore||0)+'-'+(p.awayScore||0)+' '+aa+')'})}catch(e){}
+      var pl=ePlayers(sm,ha,aa);if(pl)g.pl=pl;
+    }
+    g.note='Scoring plays only.';return g;
+  }));
+  games=games.filter(Boolean);if(!games.length)return null;
+  var n=new Date();
+  return {v:Math.floor(n.getTime()/1000),asof:n.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',timeZone:'America/Chicago'}).replace(',','')+', '+n.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/Chicago'})+' CT',asofIso:n.toISOString(),games:games};
+}
 async function updateAll(){
   var btn=$('updateBtn');btn.disabled=true;$('aiStatus').textContent='Updating scores…';
+  var src='';
   try{
     var d=null;
-    try{var r=await fetch('live.json?t='+Date.now(),{cache:'no-store'});if(r.ok)d=await r.json()}catch(e){d=null}
-    if(!d||!Array.isArray(d.games))d=LIVE0;
+    try{d=await espnFeed();if(d)src=' Loaded live from ESPN.'}catch(e){d=null}
+    if(!d){
+      try{var r=await fetch('live.json?t='+Date.now(),{cache:'no-store'});if(r.ok)d=await r.json()}catch(e){d=null}
+      if(d)src=' Could not reach ESPN, so this is the last saved data.';
+    }
+    if(!d||!Array.isArray(d.games)){d=LIVE0;src=' Could not reach ESPN, so this is the built-in data.'}
     applyFeed(d);LV.d=d;
-    refreshAll();
+    refreshAll();$('aiStatus').textContent+=src;
   }finally{btn.disabled=false}
 }
 $('updateBtn').addEventListener('click',updateAll);
-var POLLV=null;
-setInterval(function(){
-  if(document.hidden||!$('gc').hidden)return;
-  fetch('live.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(d){
-    if(!d||!Array.isArray(d.games)||d.v===POLLV)return;
-    var first=POLLV===null;POLLV=d.v;if(first&&d.v===LIVE0.v)return;
-    applyFeed(d);LV.d=d;refreshAll();
-  }).catch(function(){});
-},60000);
 function refreshAll(){
   sugg=[];
   render();renderSections();renderSugg();renderLog();

@@ -21,3 +21,4 @@ A static website. `index.html` is the whole app. `live.json` holds the latest sc
 - You can also run `python3 update_feed.py` yourself, any time, from this folder.
 - Player stats: the updater also builds `players_cache.json` (every finished game's player box score) and
   `season.json` (season totals). The first run after setup walks the whole season, so it takes longer.
+- The Update scores button fetches live scores straight from ESPN in your browser each time you press it. If ESPN can't be reached it falls back to `live.json`, which GitHub refreshes about every 30 minutes.

@@ -1,7 +1,7 @@
 name: Update scores
 on:
   schedule:
-    - cron: "*/5 * * * *"   # GitHub's fastest schedule; each run then loops once a minute
+    - cron: "*/30 * * * *"   # background refresh of the saved file and season stats; the button on the site pulls live from ESPN itself
   workflow_dispatch: {}
 permissions:
   contents: write
@@ -17,17 +17,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Update every minute for about 5 minutes
+      - run: python3 update_feed.py
+      - name: Commit if changed
         run: |
           git config user.name "score-bot"
           git config user.email "score-bot@users.noreply.github.com"
-          for i in 1 2 3 4 5; do
-            python3 update_feed.py || true
-            git add live.json season.json players_cache.json
-            if ! git diff --cached --quiet; then
-              git commit -m "Update scores" -q
-              git pull --rebase -q origin main || true
-              git push -q || true
-            fi
-            [ "$i" -lt 5 ] && sleep 60
-          done
+          git add live.json season.json players_cache.json
+          git diff --cached --quiet || (git commit -m "Update scores" && git pull --rebase -q origin main; git push)
