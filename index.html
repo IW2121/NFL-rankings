@@ -186,6 +186,10 @@ button.primary:hover{transform:translateY(-1px)}
 .gcb{padding:14px 16px 18px;display:flex;flex-direction:column;gap:16px}
 .gcb h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted)}
 table.mini{min-width:0;font-size:13px}
+.pst{overflow-x:auto;margin-bottom:10px}.pst h6{margin:8px 0 3px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.pst table.mini{font-size:12px;width:100%}.pst td:first-child{white-space:nowrap}.pst td i{font-style:normal;color:var(--muted);font-size:10px;margin-left:4px}
+.pst .more{border:0;background:none;color:var(--accent);font:inherit;font-size:12px;cursor:pointer;padding:3px 0}
+.stl{display:block;color:var(--muted);font-size:11px;font-family:var(--font-mono)}
 table.mini td,table.mini th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right;position:static}
 table.mini td:first-child,table.mini th:first-child{text-align:left}
 .cmp{display:grid;grid-template-columns:4em 1fr 4em;gap:2px 8px;align-items:center;font-size:12px}
@@ -589,6 +593,7 @@ function openGame(g,mode){
       cmp.appendChild(a);cmp.appendChild(c);cmp.appendChild(b2);
     });
     cs.appendChild(cmp);body.appendChild(cs);
+    playerStats(body,g);
     var ps=document.createElement('div');var h6=document.createElement('h4');h6.textContent='Scoring plays';ps.appendChild(h6);
     var ul=document.createElement('div');ul.className='plays';
     st.plays.forEach(function(t){
@@ -637,9 +642,10 @@ function openTeam(n,tab){
   box.appendChild(head);
   var tabs=document.createElement('div');tabs.className='tdtabs';
   var body=document.createElement('div');body.className='tdb';
-  [['sched','Schedule'],['roster','Roster']].forEach(function(p){var bt=document.createElement('button');bt.textContent=p[1];bt.setAttribute('aria-pressed',p[0]===tab?'true':'false');bt.addEventListener('click',function(){openTeam(n,p[0])});tabs.appendChild(bt)});
+  [['sched','Schedule'],['roster','Roster'],['stats','Player stats']].forEach(function(p){var bt=document.createElement('button');bt.textContent=p[1];bt.setAttribute('aria-pressed',p[0]===tab?'true':'false');bt.addEventListener('click',function(){openTeam(n,p[0])});tabs.appendChild(bt)});
   box.appendChild(tabs);box.appendChild(body);
-  if(tab==='sched')tdSched(n,T,body);else tdRoster(n,T,body);
+  CURT={n:n,tab:tab};
+  if(tab==='sched')tdSched(n,T,body);else if(tab==='stats')tdStats(n,body);else tdRoster(n,T,body);
   $('gc').hidden=false;document.body.style.overflow='hidden';
 }
 function shade(c){try{var m=/^#?([0-9a-f]{6})$/i.exec(c);if(!m)return c;var v=parseInt(m[1],16),r=(v>>16)&255,g=(v>>8)&255,b=v&255;return 'rgb('+Math.round(r*.55)+','+Math.round(g*.55)+','+Math.round(b*.55)+')'}catch(e){return c}}
@@ -671,8 +677,74 @@ function tdRoster(n,T,body){
   var gr={};POSORD.forEach(function(p){gr[p]=[]});
   T.r.forEach(function(p){var g=POSG[String(p[1]).toUpperCase()]||'Other';gr[g].push(p)});
   POSORD.forEach(function(p){if(!gr[p].length)return;var g=document.createElement('div');g.className='rg';var h5=document.createElement('h5');h5.textContent=p+' ('+gr[p].length+')';g.appendChild(h5);
-    var pl=document.createElement('div');pl.className='pl';gr[p].forEach(function(q){var s=document.createElement('span');s.textContent=q[0];if(q[2]){var i=document.createElement('i');i.textContent=' #'+q[2];s.appendChild(i)}pl.appendChild(s)});g.appendChild(pl);body.appendChild(g)});
+    var pl=document.createElement('div');pl.className='pl';gr[p].forEach(function(q){var s=document.createElement('span');s.textContent=q[0];if(q[2]){var i=document.createElement('i');i.textContent=' #'+q[2];s.appendChild(i)}var sl=statLine(n,q);if(sl){var e=document.createElement('em');e.className='stl';e.textContent=sl;s.appendChild(e)}pl.appendChild(s)});g.appendChild(pl);body.appendChild(g)});
+  if(SEASON===undefined)loadSeason(function(){if(CURT&&CURT.n===n&&CURT.tab==='roster'&&!$('gc').hidden)openTeam(n,'roster')});
   var f=document.createElement('div');f.className='small';f.textContent='Active roster from a public depth chart as of '+(T.asof||'recently')+'; practice squads are left out and moves since then may be missing.';body.appendChild(f);
+}
+
+/* Player stats */
+var PL={},SEASON,CURT=null,SIDX={};
+var PLCAT=[['passing','Passing'],['rushing','Rushing'],['receiving','Receiving'],['defensive','Defense'],['interceptions','Interceptions'],['kicking','Kicking'],['punting','Punting']];
+function statTable(labels,rows,gp){
+  var tb=document.createElement('table');tb.className='mini';var th=document.createElement('tr');
+  ['Player'].concat(gp?['GP']:[],labels).forEach(function(t){var c=document.createElement('th');c.textContent=t;th.appendChild(c)});tb.appendChild(th);
+  rows.forEach(function(r){var tr=document.createElement('tr');var c=document.createElement('td');c.textContent=r[0];if(r[1]){var i=document.createElement('i');i.textContent=r[1];c.appendChild(i)}tr.appendChild(c);
+    var vals=gp?[r[2]].concat(r[3]):r[2];vals.forEach(function(v){var d=document.createElement('td');d.textContent=v==null?'':v;tr.appendChild(d)});tb.appendChild(tr)});
+  return tb;
+}
+function playerStats(body,g){
+  var pl=PL[gkey(g)];if(!pl)return;
+  var sec=document.createElement('div');var h4=document.createElement('h4');h4.textContent='Player stats';sec.appendChild(h4);
+  var tabs=document.createElement('div');tabs.className='tdtabs';tabs.style.padding='0 0 8px';var out=document.createElement('div');
+  function show(side){
+    out.textContent='';var any=false;
+    PLCAT.forEach(function(c){var rows=(pl[side]||{})[c[0]];if(!rows||!rows.length)return;any=true;
+      var w=document.createElement('div');w.className='pst';var t=document.createElement('h6');t.textContent=c[1];w.appendChild(t);w.appendChild(statTable(pl.L[c[0]]||[],rows,false));out.appendChild(w)});
+    if(!any){var e=document.createElement('div');e.className='small';e.textContent='No player stats listed for this team yet.';out.appendChild(e)}
+    Array.prototype.forEach.call(tabs.children,function(b){b.setAttribute('aria-pressed',b.dataset.s===side?'true':'false')});
+  }
+  [['a',g.a],['h',g.h]].forEach(function(p){var b=document.createElement('button');b.textContent=ABBR[p[1]]||p[1];b.dataset.s=p[0];b.addEventListener('click',function(){show(p[0])});tabs.appendChild(b)});
+  sec.appendChild(tabs);sec.appendChild(out);body.appendChild(sec);show('a');
+}
+function loadSeason(cb){
+  if(SEASON!==undefined){cb&&cb();return}
+  SEASON=null;
+  fetch('season.json?t='+Date.now(),{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){SEASON=d&&d.teams?d:false;SIDX={};cb&&cb()}).catch(function(){SEASON=false;cb&&cb()});
+}
+function nkey(s){return String(s).toLowerCase().replace(/[^a-z ]/g,'').replace(/\b(jr|sr|ii|iii|iv|v)\b/g,'').replace(/\s+/g,' ').trim()}
+function sidx(n){
+  if(SIDX[n])return SIDX[n];var m={},T=(SEASON&&SEASON.teams&&SEASON.teams[n])||{};
+  Object.keys(T).forEach(function(cat){T[cat].r.forEach(function(r){var k=nkey(r[0]);(m[k]=m[k]||{})[cat]={L:T[cat].L,r:r}})});
+  return SIDX[n]=m;
+}
+function sv(o,lab){if(!o)return null;var i=o.L.indexOf(lab);return i<0?null:o.r[3][i]}
+function statLine(n,q){
+  if(!SEASON)return '';var m=sidx(n)[nkey(q[0])];if(!m)return '';
+  var g=POSG[String(q[1]).toUpperCase()]||'',p=[];
+  function add(v,t){if(v!=null&&v!==''&&v!==0)p.push(v+' '+t)}
+  if(g==='Quarterbacks'&&m.passing){add(sv(m.passing,'YDS'),'yds');add(sv(m.passing,'TD'),'TD');add(sv(m.passing,'INT'),'INT')}
+  else if(g==='Running backs'){if(m.rushing){add(sv(m.rushing,'YDS'),'rush yds');add(sv(m.rushing,'TD'),'TD')}if(m.receiving)add(sv(m.receiving,'REC'),'rec')}
+  else if(g==='Wide receivers'||g==='Tight ends'){if(m.receiving){add(sv(m.receiving,'REC'),'rec');add(sv(m.receiving,'YDS'),'yds');add(sv(m.receiving,'TD'),'TD')}}
+  else if(g==='Defensive line'||g==='Linebackers'||g==='Defensive backs'){if(m.defensive){add(sv(m.defensive,'TOT'),'tkl');add(sv(m.defensive,'SACKS'),'sk')}if(m.interceptions)add(sv(m.interceptions,'INT'),'int')}
+  else if(m.kicking&&q[1]==='K'){add(sv(m.kicking,'FG'),'FG')}
+  else if(m.punting&&q[1]==='P'){add(sv(m.punting,'NO'),'punts');add(sv(m.punting,'YDS'),'yds')}
+  return p.join(' · ');
+}
+function tdStats(n,body){
+  var msg=document.createElement('div');msg.className='small';body.appendChild(msg);
+  if(SEASON===undefined){msg.textContent='Loading season stats…';loadSeason(function(){if(CURT&&CURT.n===n&&CURT.tab==='stats'&&!$('gc').hidden)openTeam(n,'stats')});return}
+  if(SEASON===null){msg.textContent='Loading season stats…';return}
+  var T=SEASON&&SEASON.teams&&SEASON.teams[n];
+  if(!T){msg.textContent=SEASON===false?'Season player stats are only available on the self-hosted site, where a file of season totals is updated automatically.':'No player stats for this team yet.';return}
+  msg.textContent='Season totals from '+SEASON.games+' finished games. Averages and percentages are left out because they cannot be added across games; see the game box scores for those.';
+  PLCAT.forEach(function(c){var d=T[c[0]];if(!d||!d.r.length)return;
+    var L=d.L,ki=['YDS','TOT','INT','FG','NO'].map(function(x){return L.indexOf(x)}).filter(function(i){return i>=0})[0]||0;
+    var rows=d.r.slice().sort(function(a,b){return (parseFloat(b[3][ki])||0)-(parseFloat(a[3][ki])||0)});
+    var w=document.createElement('div');w.className='pst';var t=document.createElement('h6');t.textContent=c[1];w.appendChild(t);
+    var holder=document.createElement('div');w.appendChild(holder);
+    function draw(all){holder.textContent='';holder.appendChild(statTable(L,all?rows:rows.slice(0,8),true));
+      if(rows.length>8){var b=document.createElement('button');b.className='more';b.textContent=all?'Show fewer':'Show all '+rows.length;b.addEventListener('click',function(){draw(!all)});holder.appendChild(b)}}
+    draw(false);body.appendChild(w)});
 }
 function closeGame(){$('gc').hidden=true;document.body.style.overflow=''}
 $('gc').addEventListener('click',function(e){if(e.target===$('gc'))closeGame()});
@@ -821,6 +893,7 @@ function applyFeed(d){
     var t=Date.parse(g.t),m=GM.filter(function(x){return x.h===g.h&&x.a===g.a&&Math.abs(Date.parse(x.t)-t)<864e5})[0];
     if(!m){m={h:g.h,a:g.a,t:g.t};GM.push(m)}
     m.sh=g.sh;m.sa=g.sa;m.st=g.st;m.q=g.q;m.clk=g.clk;
+    if(g.pl)PL[g.h+'|'+g.a]=g.pl;
     if(g.st==='F'&&g.ht&&g.at)GS[g.h+'|'+g.a]={per:g.per||['Q1','Q2','Q3','Q4'],h:g.hq,a:g.aq,ht:g.ht,at:g.at,plays:g.plays||[]};
     if(g.st==='F'){
       applyFinalToSched(g);

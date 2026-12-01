@@ -12,10 +12,12 @@ A static website. `index.html` is the whole app. `live.json` holds the latest sc
 5. Open the Actions tab and run "Update scores" once. After that it runs about every 5 minutes.
 
 ## Notes
-- The page re-reads `live.json` every 10 seconds while Live stats is open, so scores update
+- The page re-reads `live.json` when you press Update scores, so scores update
   about as often as `live.json` changes (every ~5 minutes on GitHub).
 - ESPN's feed is unofficial and can change. If scores stop updating, open the Actions tab and
   read the error.
 - Upcoming-game win percentages, schedules, rosters and key players are baked into index.html
   and do not refresh automatically.
 - You can also run `python3 update_feed.py` yourself, any time, from this folder.
+- Player stats: the updater also builds `players_cache.json` (every finished game's player box score) and
+  `season.json` (season totals). The first run after setup walks the whole season, so it takes longer.
