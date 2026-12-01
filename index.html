@@ -5,7 +5,7 @@
 /* Layout: scoreboard-style header, wide editable rankings table on the left, AI and scores rail on the right; stacks on phones. */
 :root{
   --bg:#eef1f4; --surface:#ffffff; --ink:#121a22; --muted:#5b6773; --line:#d5dbe1;
-  --accent:#c9460f; --accent-ink:#ffffff; --chip:#e3e8ed; --up:#17754a; --down:#b3261e; --focus:#1d6fd6;
+  --blue:#1d6fd6; --accent:#c9460f; --accent-ink:#ffffff; --chip:#e3e8ed; --up:#17754a; --down:#b3261e; --focus:#1d6fd6;
   --font-display:'Barlow Condensed','Arial Narrow',Arial,sans-serif;
   --font-body:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
   --font-mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
@@ -13,13 +13,13 @@
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
     --bg:#0f151b; --surface:#172029; --ink:#e8edf1; --muted:#93a0ac; --line:#2b3743;
-    --accent:#ff7a3d; --accent-ink:#1a0d05; --chip:#212c36; --up:#4cc78a; --down:#ff7b72; --focus:#6aa8ff;
+    --blue:#3b82f6; --accent:#ff7a3d; --accent-ink:#1a0d05; --chip:#212c36; --up:#4cc78a; --down:#ff7b72; --focus:#6aa8ff;
     color-scheme:dark;
   }
 }
 :root[data-theme="dark"]{
   --bg:#0f151b; --surface:#172029; --ink:#e8edf1; --muted:#93a0ac; --line:#2b3743;
-  --accent:#ff7a3d; --accent-ink:#1a0d05; --chip:#212c36; --up:#4cc78a; --down:#ff7b72; --focus:#6aa8ff;
+  --blue:#3b82f6; --accent:#ff7a3d; --accent-ink:#1a0d05; --chip:#212c36; --up:#4cc78a; --down:#ff7b72; --focus:#6aa8ff;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -27,7 +27,8 @@ body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-siz
   padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .wrap{max-width:1280px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
 header h1{font-family:var(--font-display);font-weight:700;font-size:clamp(30px,5vw,44px);letter-spacing:.01em;line-height:1;margin:0;text-transform:uppercase}
-header h1 span{color:var(--accent)}
+header h1 span{color:var(--blue,#1d6fd6)}
+#updateBtn.primary{background:var(--blue,#1d6fd6);border-color:var(--blue,#1d6fd6);color:#fff;box-shadow:0 6px 16px -6px var(--blue,#1d6fd6)}
 header p{margin:6px 0 0;color:var(--muted);max-width:70ch}
 .notice{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);padding:10px 12px;border-radius:6px;font-size:13px}
 .cols{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px;align-items:start}
