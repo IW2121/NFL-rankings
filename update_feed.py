@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 BASE = "https://site.api.espn.com/apis/site/v2/sports/football/nfl"
 OUT = "live.json"
 CACHE = "players_cache.json"   # per-game player stats of finished games (grows through the season)
+ARCHIVE_OUT = "archive.json"  # every finished game with full box score + player stats
 SEASON_OUT = "season.json"    # season totals built from the cache
 CATS = ["passing", "rushing", "receiving", "defensive", "interceptions", "kicking", "punting"]
 MAXL = {"LONG", "LNG"}                        # season value = max
@@ -172,17 +173,37 @@ def build_game(ev, cache=None):
         print("summary failed for", ev.get("id"), e, file=sys.stderr)
         g["ht"] = g["at"] = {"yds": 0, "pas": 0, "rus": 0, "fd": 0, "to": 0, "pen": 0, "sck": 0, "poss": "0:00", "ypp": 0}
         g["plays"] = []
+    box_ok = False
     if sm is not None:
         ha, aa = home["team"]["abbreviation"], away["team"]["abbreviation"]
         labs, tms = parse_players(sm, ha, aa)
+        box_ok = bool([t for t in sm.get("boxscore", {}).get("teams", []) if t.get("homeAway") == "home"])
         if labs:
             conv = lambda t: {c: [v for v in rows.values()] for c, rows in tms.get(t, {}).items()}
             g["pl"] = {"L": labs, "h": conv(ha), "a": conv(aa)}
-            if state == "post" and cache is not None:
-                cache[ev["id"]] = {"id": ev["id"], "d": g["t"], "L": labs,
-                                   "t": {home["team"]["displayName"]: tms.get(ha, {}), away["team"]["displayName"]: tms.get(aa, {})}}
+        if state == "post" and cache is not None and (labs or box_ok):
+            cache[ev["id"]] = {"id": ev["id"], "d": g["t"], "L": labs,
+                               "t": {home["team"]["displayName"]: tms.get(ha, {}), away["team"]["displayName"]: tms.get(aa, {})}}
+            if box_ok:   # keep the full box score so every finished game can be opened later
+                keep = ("h", "a", "sh", "sa", "st", "q", "clk", "t", "per", "hq", "aq", "ht", "at", "plays")
+                cache[ev["id"]]["g"] = {k: g[k] for k in keep if k in g}
+                cache[ev["id"]]["g"]["note"] = "Scoring plays only."
     g["note"] = "Scoring plays only."
     return g
+
+def build_archive(cache):
+    out = []
+    for e in cache.values():
+        g = e.get("g")
+        if not g:
+            continue
+        g = dict(g)
+        if e.get("L"):
+            conv = lambda tn: {c: list(rows.values()) for c, rows in e["t"].get(tn, {}).items()}
+            g["pl"] = {"L": e["L"], "h": conv(g["h"]), "a": conv(g["a"])}
+        out.append(g)
+    out.sort(key=lambda g: g["t"])
+    return out
 
 def main():
     today = dt.datetime.now(dt.timezone.utc)
@@ -222,7 +243,11 @@ def main():
         json.dump(cache, open(CACHE, "w"), separators=(",", ":"), ensure_ascii=False)
         season = build_season(cache)
         json.dump({"games": len(cache), "teams": season}, open(SEASON_OUT, "w"), separators=(",", ":"), ensure_ascii=False)
-        print("season stats from %d finished games" % len(cache))
+        arch = build_archive(cache)
+        json.dump({"games": arch}, open(ARCHIVE_OUT, "w"), separators=(",", ":"), ensure_ascii=False)
+        print("season stats from %d finished games; archive has %d box scores" % (len(cache), len(arch)))
+    if not os.path.exists(ARCHIVE_OUT) and cache:
+        json.dump({"games": build_archive(cache)}, open(ARCHIVE_OUT, "w"), separators=(",", ":"), ensure_ascii=False)
     games.sort(key=lambda g: (0 if g["st"] == "L" else 1, -dt.datetime.fromisoformat(g["t"].replace("Z", "+00:00")).timestamp()))
     now = dt.datetime.now(dt.timezone.utc)
     out = {"v": int(now.timestamp()),
@@ -238,7 +263,7 @@ def main():
     print("wrote %s with %d games" % (OUT, len(games)))
 
 def backfill(cache, today):
-    """Walk regular-season weeks 1-18 and cache player stats of finished games."""
+    """Walk regular-season weeks 1-18 and save the box score + player stats of every finished game."""
     added = 0
     for wk in range(1, 19):
         try:
@@ -246,19 +271,13 @@ def backfill(cache, today):
         except Exception as e:
             print("week %d failed: %s" % (wk, e), file=sys.stderr); continue
         for ev in data.get("events", []):
-            if ev["status"]["type"]["state"] != "post" or ev["id"] in cache:
+            if ev["status"]["type"]["state"] != "post":
+                continue
+            if ev["id"] in cache and "g" in cache[ev["id"]]:
                 continue
             try:
-                sm = get("%s/summary?event=%s" % (BASE, ev["id"]))
-                comp = ev["competitions"][0]
-                home = next(c for c in comp["competitors"] if c["homeAway"] == "home")
-                away = next(c for c in comp["competitors"] if c["homeAway"] == "away")
-                labs, tms = parse_players(sm, home["team"]["abbreviation"], away["team"]["abbreviation"])
-                if labs:
-                    cache[ev["id"]] = {"id": ev["id"], "d": iso(ev["date"]), "L": labs,
-                        "t": {home["team"]["displayName"]: tms.get(home["team"]["abbreviation"], {}),
-                              away["team"]["displayName"]: tms.get(away["team"]["abbreviation"], {})}}
-                    added += 1
+                build_game(ev, cache)
+                added += 1
             except Exception as e:
                 print("backfill game %s failed: %s" % (ev.get("id"), e), file=sys.stderr)
             time.sleep(0.15)

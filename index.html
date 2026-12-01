@@ -666,6 +666,8 @@ function tdSched(n,T,body){
     if(g[3]==='F'){var w=g[4]>g[5],l=g[4]<g[5];row.classList.add(w?'w':l?'l':'t');rs.textContent=(w?'W ':l?'L ':'T ')+g[4]+'-'+g[5]}
     else{rs.textContent=g[3]==='L'?'Live':(g[6]?'Flex':'Upcoming');rs.style.fontWeight='500'}
     if(i===nextI)row.classList.add('next');
+    if(g[3]==='F'){row.style.cursor='pointer';row.setAttribute('role','button');row.title='Open box score';rs.textContent+='  ›';
+      row.addEventListener('click',function(){var hm=g[2]==='H'?n:o,aw=g[2]==='H'?o:n;openGame({h:hm,a:aw,sh:g[2]==='H'?g[4]:g[5],sa:g[2]==='H'?g[5]:g[4],st:'F',t:g[0]},'F')})}
     row.appendChild(rs);body.appendChild(row);
   });
   var f=document.createElement('div');f.className='small';f.textContent='Dates and times are Central. Flex games have a date but the kickoff time is not set yet. Bye weeks do not show as a row.';body.appendChild(f);
@@ -905,6 +907,15 @@ function applyFeed(d){
   syncRecs();
   if(d.asof){ASOF=d.asof;var ms=Date.parse(d.asofIso);if(ms)ASOF_MS=ms}
 }
+function loadArchive(){
+  fetch('archive.json?t='+Date.now(),{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){
+    (d.games||[]).forEach(function(g){
+      var k=g.h+'|'+g.a;
+      if(g.ht&&g.at)GS[k]={per:g.per||['Q1','Q2','Q3','Q4'],h:g.hq,a:g.aq,ht:g.ht,at:g.at,plays:g.plays||[]};
+      if(g.pl)PL[k]=g.pl;
+    });
+  }).catch(function(){});
+}
 var ESPN='https://site.api.espn.com/apis/site/v2/sports/football/nfl';
 var ECATS=['passing','rushing','receiving','defensive','interceptions','kicking','punting'];
 function eNum(x){var n=parseFloat(String(x).split(' ')[0]);return isNaN(n)?0:Math.trunc(n)}
@@ -970,6 +981,7 @@ async function updateAll(){
   }finally{btn.disabled=false}
 }
 $('updateBtn').addEventListener('click',updateAll);
+loadArchive();
 function refreshAll(){
   sugg=[];
   render();renderSections();renderSugg();renderLog();
