@@ -916,6 +916,15 @@ async function updateAll(){
   }finally{btn.disabled=false}
 }
 $('updateBtn').addEventListener('click',updateAll);
+var POLLV=null;
+setInterval(function(){
+  if(document.hidden||!$('gc').hidden)return;
+  fetch('live.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(d){
+    if(!d||!Array.isArray(d.games)||d.v===POLLV)return;
+    var first=POLLV===null;POLLV=d.v;if(first&&d.v===LIVE0.v)return;
+    applyFeed(d);LV.d=d;refreshAll();
+  }).catch(function(){});
+},60000);
 function refreshAll(){
   sugg=[];
   render();renderSections();renderSugg();renderLog();

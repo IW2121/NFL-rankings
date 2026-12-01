@@ -1,22 +1,33 @@
 name: Update scores
 on:
   schedule:
-    - cron: "*/5 * * * *"   # about every 5 minutes (GitHub may delay runs)
+    - cron: "*/5 * * * *"   # GitHub's fastest schedule; each run then loops once a minute
   workflow_dispatch: {}
 permissions:
   contents: write
+concurrency:
+  group: update-scores
+  cancel-in-progress: false
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python3 update_feed.py
-      - name: Commit if changed
+      - name: Update every minute for about 5 minutes
         run: |
           git config user.name "score-bot"
           git config user.email "score-bot@users.noreply.github.com"
-          git add live.json season.json players_cache.json
-          git diff --cached --quiet || (git commit -m "Update scores" && git push)
+          for i in 1 2 3 4 5; do
+            python3 update_feed.py || true
+            git add live.json season.json players_cache.json
+            if ! git diff --cached --quiet; then
+              git commit -m "Update scores" -q
+              git pull --rebase -q origin main || true
+              git push -q || true
+            fi
+            [ "$i" -lt 5 ] && sleep 60
+          done
