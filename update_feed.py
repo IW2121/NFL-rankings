@@ -2,7 +2,7 @@
 """Pulls NFL scores and box scores from ESPN's public (unofficial) JSON feed and
 writes live.json in the format index.html reads. No API key. Standard library only.
 Run it by hand (python3 update_feed.py) or on a schedule (see .github/workflows/update.yml)."""
-import json, sys, time, urllib.request, datetime as dt
+import json, sys, time, urllib.request, urllib.error, datetime as dt
 from zoneinfo import ZoneInfo
 
 BASE = "https://site.api.espn.com/apis/site/v2/sports/football/nfl"
@@ -100,7 +100,26 @@ def main():
     today = dt.datetime.now(dt.timezone.utc)
     a = (today - dt.timedelta(days=4)).strftime("%Y%m%d")
     b = (today + dt.timedelta(days=1)).strftime("%Y%m%d")
-    sb = get("%s/scoreboard?dates=%s-%s&limit=100" % (BASE, a, b))
+    events, seen = [], set()
+    def add(url):
+        try:
+            data = get(url)
+        except urllib.error.HTTPError as e:
+            print("request failed:", url, e.code, e.read()[:200], file=sys.stderr); return False
+        except Exception as e:
+            print("request failed:", url, e, file=sys.stderr); return False
+        for ev in data.get("events", []):
+            if ev["id"] not in seen:
+                seen.add(ev["id"]); events.append(ev)
+        return True
+    # try a date range first, then the plain scoreboard, then one request per day
+    if not add("%s/scoreboard?dates=%s-%s" % (BASE, a, b)):
+        add("%s/scoreboard" % BASE)
+        for i in range(-4, 2):
+            add("%s/scoreboard?dates=%s" % (BASE, (today + dt.timedelta(days=i)).strftime("%Y%m%d")))
+    if not events:
+        print("no games returned from ESPN", file=sys.stderr); sys.exit(1)
+    sb = {"events": events}
     games = [g for g in (build_game(ev) for ev in sb.get("events", [])) if g]
     games.sort(key=lambda g: (g["st"] != "L", g["t"]), reverse=False)
     games.sort(key=lambda g: (0 if g["st"] == "L" else 1, -dt.datetime.fromisoformat(g["t"].replace("Z", "+00:00")).timestamp()))
