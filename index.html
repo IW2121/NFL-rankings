@@ -404,49 +404,21 @@ function lastResults(){
   });
   return m;
 }
-/* Playoff odds: Monte Carlo over the remaining schedule. Team strength comes from game results (schedule-adjusted
-   point margins) and current injuries, never from the user's own rankings. Redone whenever results or injuries change. */
-var PO=null,POK='',POSEEDS=4000,INJ=null,INJV=0;
+/* Playoff odds: Monte Carlo over the remaining schedule, redone whenever results change */
+var PO=null,POK='',POSEEDS=4000;
 function cdf(x){var t=1/(1+0.2316419*Math.abs(x)),d=0.3989423*Math.exp(-x*x/2),p=d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return x>0?1-p:p}
-var PGW={'Quarterbacks':6,'Running backs':1,'Wide receivers':0.9,'Tight ends':0.6,'Offensive line':0.7,'Defensive line':0.9,'Linebackers':0.6,'Defensive backs':0.6,'Special teams':0.3};
-var PGS={'Quarterbacks':1,'Running backs':1,'Wide receivers':3,'Tight ends':1,'Offensive line':5,'Defensive line':4,'Linebackers':3,'Defensive backs':5,'Special teams':2};
-function injFactor(st){st=String(st||'').toLowerCase();if(/injured reserve|\bir\b|reserve/.test(st))return 0.5;if(/^out|suspen/.test(st))return 1;if(/doubtful/.test(st))return 0.75;if(/question/.test(st))return 0.25;if(/day/.test(st))return 0.15;return 0}
-function injPenalty(n){
-  /* points of spread lost to injured starters (QB out is about 6). 0 when no injury data is available */
-  if(!INJ||!INJ[n]||!TD[n])return 0;var T=TD[n],order={},keys={};
-  (T.r||[]).forEach(function(q){var g=POSG[String(q[1]).toUpperCase()]||'Other';(order[g]=order[g]||[]).push(nkey(q[0]))});
-  (T.k||[]).forEach(function(k){keys[nkey(k[0])]=1});
-  var tot=0;INJ[n].forEach(function(x){var f=injFactor(x[2]);if(!f)return;var nk=nkey(x[0]),g=POSG[String(x[1]).toUpperCase()]||'Other';var w=PGW[g];if(!w)return;
-    var idx=(order[g]||[]).indexOf(nk);if(!(keys[nk]||(idx>=0&&idx<(PGS[g]||0))))return;tot+=w*f});
-  return Math.min(tot,12);
-}
-function teamRatings(){
-  /* schedule-adjusted point margin (simple rating system), shrunk toward average because of small samples */
-  var G=[],cnt={},r={};
-  Object.keys(TD).forEach(function(n){TD[n].s.forEach(function(g){if(g[3]!=='F'||g[2]!=='H')return;var o=nameByAb(g[1]);if(!byName.has(o))return;
-    var m=Math.max(-24,Math.min(24,g[4]-g[5]));G.push([n,o,m-2]);cnt[n]=(cnt[n]||0)+1;cnt[o]=(cnt[o]||0)+1})});
-  TEAMS.forEach(function(t){r[t.n]=0});
-  for(var it=0;it<150;it++){var sum={};TEAMS.forEach(function(t){sum[t.n]=0});
-    G.forEach(function(g){sum[g[0]]+=g[2]+r[g[1]];sum[g[1]]+=-g[2]+r[g[0]]});
-    TEAMS.forEach(function(t){r[t.n]=cnt[t.n]?sum[t.n]/cnt[t.n]:0})}
-  var mean=0;TEAMS.forEach(function(t){var c=cnt[t.n]||0;r[t.n]=r[t.n]*c/(c+6);mean+=r[t.n]});mean/=TEAMS.length;
-  TEAMS.forEach(function(t){r[t.n]-=mean});return r;
-}
 function poKey(){var f=0;Object.keys(TD).forEach(function(n){TD[n].s.forEach(function(g){if(g[3]==='F')f++})});
-  return f+'|'+INJV+'|'+GM.filter(function(g){return g.st==='S'&&g.ph!=null}).map(function(g){return g.h+g.ph}).join(',')}
+  return f+'|'+S.order.join(',')+'|'+GM.filter(function(g){return g.st==='S'&&g.ph!=null}).map(function(g){return g.h+g.ph}).join(',')}
 function playoffOdds(){
   var key=poKey();if(PO&&POK===key)return PO;
   var ph={};GM.forEach(function(g){if(g.st==='S'&&g.ph!=null)ph[g.h+'|'+g.a]=g.ph/100});
-  var rt=teamRatings(),pen={};TEAMS.forEach(function(t){pen[t.n]=injPenalty(t.n)});
-  var games=[],base={},fin=0,now=Date.parse(ASOF_MS?new Date(ASOF_MS).toISOString():new Date().toISOString());
+  var games=[],base={},fin=0;
   TEAMS.forEach(function(t){var r=schedRec(t.n)||{w:0,l:0,t:0};base[t.n]=r.w+r.t*0.5});
   Object.keys(TD).forEach(function(n){TD[n].s.forEach(function(g){
     if(g[3]==='F'){fin++;return}
     if(g[2]!=='H')return;
     var o=nameByAb(g[1]);if(!byName.has(o)||!byName.has(n))return;
-    /* short-term injuries matter most for the next two weeks, long-term ones fade */
-    var soon=(Date.parse(g[0])-now)<15*864e5,fx=soon?1:0.35;
-    var spread=rt[n]-rt[o]+2+(pen[o]-pen[n])*fx;var p=cdf(spread/13.5);
+    var spread=(rankOf(o)-rankOf(n))*0.75+2;var p=cdf(spread/13.5);
     var f=ph[n+'|'+o];if(f!=null)p=(p+f)/2;
     games.push([n,o,p])})});
   var seed=20261202;function rnd(){seed|=0;seed=seed+0x6D2B79F5|0;var t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
@@ -463,29 +435,21 @@ function playoffOdds(){
       winners.forEach(function(n){cnt[n].po++});rest.slice(0,3).forEach(function(n){cnt[n].po++});cnt[winners[0]].bye++;
     });
   }
-  var out={fin:fin,inj:!!INJ};TEAMS.forEach(function(t){out[t.n]={po:cnt[t.n].po/POSEEDS*100,div:cnt[t.n].div/POSEEDS*100,bye:cnt[t.n].bye/POSEEDS*100,inj:pen[t.n]}});
-  try{var raw=localStorage.getItem('nfl-po-v2'),st=raw?JSON.parse(raw):null;
+  var out={fin:fin};TEAMS.forEach(function(t){out[t.n]={po:cnt[t.n].po/POSEEDS*100,div:cnt[t.n].div/POSEEDS*100,bye:cnt[t.n].bye/POSEEDS*100}});
+  /* remember what the odds were before the latest results, to show the change */
+  try{var raw=localStorage.getItem('nfl-po-v1'),st=raw?JSON.parse(raw):null;
     if(!st||st.fin===undefined)st={fin:fin,cur:out,prev:null};
     else if(st.fin!==fin){st={fin:fin,cur:out,prev:st.cur}}
     else st.cur=out;
-    localStorage.setItem('nfl-po-v2',JSON.stringify(st));out.prev=st.prev}catch(e){}
+    localStorage.setItem('nfl-po-v1',JSON.stringify(st));out.prev=st.prev}catch(e){}
   PO=out;POK=key;return out;
-}
-function setInjuries(d){
-  if(!d||!d.teams)return;INJ={};Object.keys(d.teams).forEach(function(k){INJ[k]=d.teams[k]});INJV++;PO=null;
-}
-async function loadInjuries(){
-  var d=null;
-  try{var j=await eGet(ESPN+'/injuries',8000);var teams={};(j.injuries||[]).forEach(function(t){teams[t.displayName]=(t.injuries||[]).map(function(i){var a=i.athlete||{};return [a.displayName||'?',(a.position||{}).abbreviation||'',i.status||'']})});if(Object.keys(teams).length)d={teams:teams}}catch(e){}
-  if(!d){try{var r=await fetch('injuries.json?t='+Date.now(),{cache:'no-store'});if(r.ok)d=await r.json()}catch(e){}}
-  if(d){setInjuries(d);render();try{renderStand()}catch(e){}}
 }
 function poPct(v){return v>=99.5?'>99%':v<0.5?(v<=0?'0%':'<1%'):Math.round(v)+'%'}
 function poChange(n,o){if(!o.prev||!o.prev[n])return null;return Math.round(o[n].po-o.prev[n].po)}
 function poChip(n){
   var o;try{o=playoffOdds()}catch(e){return null}var v=o[n];if(!v)return null;
   var c=document.createElement('span');c.className='po'+(v.po>=90?' hi':v.po<10?' lo':'')+(v.po<0.5?' out':'');c.textContent='Playoffs '+poPct(v.po);
-  var d=poChange(n,o);c.title='Division '+poPct(v.div)+' · #1 seed '+poPct(v.bye)+(v.inj>=0.5?' · injuries cost ~'+v.inj.toFixed(1)+' pts':'')+(d!=null?' · '+(d>0?'+':'')+d+' pts since the last results':'')+' · simulated from results, remaining schedule, divisions and injuries';return c;
+  var d=poChange(n,o);c.title='Division '+poPct(v.div)+' · #1 seed '+poPct(v.bye)+(d!=null?' · '+(d>0?'+':'')+d+' pts since the last results':'')+' · simulated from the remaining schedule and your power ranks';return c;
 }
 function render(){
   var LR=lastResults();
@@ -1065,11 +1029,10 @@ async function updateAll(){
     if(!d||!Array.isArray(d.games)){d=LIVE0;src=' Could not reach ESPN, so this is the built-in data.'}
     applyFeed(d);LV.d=d;
     refreshAll();$('aiStatus').textContent+=src;
-    loadInjuries();
   }finally{btn.disabled=false}
 }
 $('updateBtn').addEventListener('click',updateAll);
-loadArchive();loadInjuries();
+loadArchive();
 function refreshAll(){
   sugg=[];
   render();renderSections();renderSugg();renderLog();
