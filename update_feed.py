@@ -9,6 +9,7 @@ BASE = "https://site.api.espn.com/apis/site/v2/sports/football/nfl"
 OUT = "live.json"
 CACHE = "players_cache.json"   # per-game player stats of finished games (grows through the season)
 ARCHIVE_OUT = "archive.json"  # every finished game with full box score + player stats
+INJ_OUT = "injuries.json"      # current injury report for every team
 SEASON_OUT = "season.json"    # season totals built from the cache
 CATS = ["passing", "rushing", "receiving", "defensive", "interceptions", "kicking", "punting"]
 MAXL = {"LONG", "LNG"}                        # season value = max
@@ -205,6 +206,30 @@ def build_archive(cache):
     out.sort(key=lambda g: g["t"])
     return out
 
+def save_injuries():
+    """Current injury report (status per player) so the playoff odds can account for injured starters."""
+    try:
+        data = get("%s/injuries" % BASE)
+    except Exception as e:
+        print("injuries failed:", e, file=sys.stderr); return
+    teams = {}
+    for t in data.get("injuries", []):
+        lst = []
+        for i in t.get("injuries", []):
+            a = i.get("athlete", {})
+            lst.append([a.get("displayName", "?"), (a.get("position") or {}).get("abbreviation", ""), i.get("status", "")])
+        teams[t.get("displayName", "?")] = lst
+    if not teams:
+        print("no injuries returned", file=sys.stderr); return
+    try:
+        if json.load(open(INJ_OUT)).get("teams") == teams:
+            return
+    except Exception:
+        pass
+    now = dt.datetime.now(dt.timezone.utc)
+    json.dump({"asof": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "teams": teams}, open(INJ_OUT, "w"), separators=(",", ":"), ensure_ascii=False)
+    print("injuries saved for %d teams" % len(teams))
+
 def main():
     today = dt.datetime.now(dt.timezone.utc)
     a = (today - dt.timedelta(days=4)).strftime("%Y%m%d")
@@ -233,6 +258,7 @@ def main():
     except Exception:
         cache = {}
     before = json.dumps(cache, sort_keys=True)
+    save_injuries()
     games = [g for g in (build_game(ev, cache) for ev in events) if g]
     # backfill the rest of the season (finished games not seen yet) for season totals
     try:
