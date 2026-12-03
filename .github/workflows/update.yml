@@ -17,7 +17,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python3 probe_odds.py || true
       - run: python3 update_feed.py
       - name: Commit if changed
         run: |
