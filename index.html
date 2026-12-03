@@ -187,8 +187,6 @@ button.primary:hover{transform:translateY(-1px)}
 .gcb{padding:14px 16px 18px;display:flex;flex-direction:column;gap:16px}
 .gcb h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted)}
 table.mini{min-width:0;font-size:13px}
-.po{display:inline-block;margin-left:6px;font-size:10px;font-family:var(--font-mono);border-radius:4px;padding:1px 5px;background:var(--chip);color:var(--fg)}
-.po.hi{background:#1f8f4e;color:#fff}.po.lo{color:var(--muted)}.po.out{opacity:.6}
 .pst{overflow-x:auto;margin-bottom:10px}.pst h6{margin:8px 0 3px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .pst table.mini{font-size:12px;width:100%}.pst td:first-child{white-space:nowrap}.pst td i{font-style:normal;color:var(--muted);font-size:10px;margin-left:4px}
 .pst .more{border:0;background:none;color:var(--accent);font:inherit;font-size:12px;cursor:pointer;padding:3px 0}
@@ -278,7 +276,7 @@ button.primary.livebtn:hover{background:#b91921;border-color:#b91921}
       </div>
       <h3>Division standings</h3>
       <div class="small" id="standNote"></div>
-      <div class="tablewrap" id="standWrap" hidden style="max-height:260px"><table style="min-width:480px"><thead><tr><th>Team</th><th>W-L</th><th class="num">Pct</th><th class="num">Rank</th><th class="num">Playoffs</th><th class="num">Division</th></tr></thead><tbody id="standRows"></tbody></table></div>
+      <div class="tablewrap" id="standWrap" hidden style="max-height:260px"><table style="min-width:380px"><thead><tr><th>Team</th><th>W-L</th><th class="num">Pct</th><th class="num">Rank</th></tr></thead><tbody id="standRows"></tbody></table></div>
       <textarea id="exportBox" rows="6" hidden aria-label="Exported rankings"></textarea>
 
       
@@ -404,53 +402,6 @@ function lastResults(){
   });
   return m;
 }
-/* Playoff odds: Monte Carlo over the remaining schedule, redone whenever results change */
-var PO=null,POK='',POSEEDS=4000;
-function cdf(x){var t=1/(1+0.2316419*Math.abs(x)),d=0.3989423*Math.exp(-x*x/2),p=d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return x>0?1-p:p}
-function poKey(){var f=0;Object.keys(TD).forEach(function(n){TD[n].s.forEach(function(g){if(g[3]==='F')f++})});
-  return f+'|'+S.order.join(',')+'|'+GM.filter(function(g){return g.st==='S'&&g.ph!=null}).map(function(g){return g.h+g.ph}).join(',')}
-function playoffOdds(){
-  var key=poKey();if(PO&&POK===key)return PO;
-  var ph={};GM.forEach(function(g){if(g.st==='S'&&g.ph!=null)ph[g.h+'|'+g.a]=g.ph/100});
-  var games=[],base={},fin=0;
-  TEAMS.forEach(function(t){var r=schedRec(t.n)||{w:0,l:0,t:0};base[t.n]=r.w+r.t*0.5});
-  Object.keys(TD).forEach(function(n){TD[n].s.forEach(function(g){
-    if(g[3]==='F'){fin++;return}
-    if(g[2]!=='H')return;
-    var o=nameByAb(g[1]);if(!byName.has(o)||!byName.has(n))return;
-    var spread=(rankOf(o)-rankOf(n))*0.75+2;var p=cdf(spread/13.5);
-    var f=ph[n+'|'+o];if(f!=null)p=(p+f)/2;
-    games.push([n,o,p])})});
-  var seed=20261202;function rnd(){seed|=0;seed=seed+0x6D2B79F5|0;var t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
-  var cnt={};TEAMS.forEach(function(t){cnt[t.n]={po:0,div:0,bye:0}});
-  var divs={};TEAMS.forEach(function(t){(divs[t.c]=divs[t.c]||[]).push(t.n)});
-  var confs={AFC:[],NFC:[]};Object.keys(divs).forEach(function(d){confs[d.slice(0,3)].push(d)});
-  for(var s=0;s<POSEEDS;s++){
-    var w={};TEAMS.forEach(function(t){w[t.n]=base[t.n]+rnd()*0.001});
-    for(var i=0;i<games.length;i++){var g=games[i];if(rnd()<g[2])w[g[0]]+=1;else w[g[1]]+=1}
-    Object.keys(confs).forEach(function(c){
-      var winners=[],rest=[];
-      confs[c].forEach(function(d){var m=divs[d].slice().sort(function(a,b){return w[b]-w[a]});winners.push(m[0]);cnt[m[0]].div++;for(var k=1;k<m.length;k++)rest.push(m[k])});
-      winners.sort(function(a,b){return w[b]-w[a]});rest.sort(function(a,b){return w[b]-w[a]});
-      winners.forEach(function(n){cnt[n].po++});rest.slice(0,3).forEach(function(n){cnt[n].po++});cnt[winners[0]].bye++;
-    });
-  }
-  var out={fin:fin};TEAMS.forEach(function(t){out[t.n]={po:cnt[t.n].po/POSEEDS*100,div:cnt[t.n].div/POSEEDS*100,bye:cnt[t.n].bye/POSEEDS*100}});
-  /* remember what the odds were before the latest results, to show the change */
-  try{var raw=localStorage.getItem('nfl-po-v1'),st=raw?JSON.parse(raw):null;
-    if(!st||st.fin===undefined)st={fin:fin,cur:out,prev:null};
-    else if(st.fin!==fin){st={fin:fin,cur:out,prev:st.cur}}
-    else st.cur=out;
-    localStorage.setItem('nfl-po-v1',JSON.stringify(st));out.prev=st.prev}catch(e){}
-  PO=out;POK=key;return out;
-}
-function poPct(v){return v>=99.5?'>99%':v<0.5?(v<=0?'0%':'<1%'):Math.round(v)+'%'}
-function poChange(n,o){if(!o.prev||!o.prev[n])return null;return Math.round(o[n].po-o.prev[n].po)}
-function poChip(n){
-  var o;try{o=playoffOdds()}catch(e){return null}var v=o[n];if(!v)return null;
-  var c=document.createElement('span');c.className='po'+(v.po>=90?' hi':v.po<10?' lo':'')+(v.po<0.5?' out':'');c.textContent='Playoffs '+poPct(v.po);
-  var d=poChange(n,o);c.title='Division '+poPct(v.div)+' · #1 seed '+poPct(v.bye)+(d!=null?' · '+(d>0?'+':'')+d+' pts since the last results':'')+' · simulated from the remaining schedule and your power ranks';return c;
-}
 function render(){
   var LR=lastResults();
   var q=$('q').value.trim().toLowerCase(),cf=$('confSel').value;
@@ -472,7 +423,7 @@ function render(){
     td.appendChild(inp);tr.appendChild(td);
     td=document.createElement('td');td.className='team';
     var wr=document.createElement('span');wr.className='tw';wr.appendChild(logoFor(n));var nmEl=document.createElement('span');nmEl.textContent=n;wr.appendChild(nmEl);td.appendChild(wr);
-    var cs=document.createElement('span');cs.className='conf';cs.textContent=t.c;td.appendChild(cs);var pc=poChip(n);if(pc)td.appendChild(pc);
+    var cs=document.createElement('span');cs.className='conf';cs.textContent=t.c;td.appendChild(cs);
     var lr=LR[n];if(lr){var rs=document.createElement('div');rs.className='lastres '+(lr.us>lr.th?'w':lr.us<lr.th?'l':'t');
       rs.textContent=(lr.us>lr.th?'W ':lr.us<lr.th?'L ':'T ')+lr.us+'-'+lr.th+' '+(lr.home?'vs ':'at ')+(ABBR[lr.o]||lr.o);td.appendChild(rs)}
     var sg=suggFor(n);if(sg){td.appendChild(chipFor(sg));tr.classList.add('sg')}tr.appendChild(td);
@@ -545,7 +496,7 @@ function renderStand(){
   var rows=TEAMS.filter(function(t){return t.c===cf}).map(function(t){var r=S.rec[t.n]||{};var has=r.w!=null&&r.l!=null;return {n:t.n,w:r.w,l:r.l,has:has,pct:has&&(r.w+r.l)?r.w/(r.w+r.l):-1,rk:rankOf(t.n)}});
   rows.sort(function(a,b){return b.pct-a.pct||a.rk-b.rk});
   rows.forEach(function(x){var tr=document.createElement('tr');
-    var po=playoffOdds()[x.n]||{po:0,div:0};[x.n,x.has?x.w+'-'+x.l:'n/a',x.pct<0?'':x.pct.toFixed(3).replace(/^0/,''),'#'+x.rk,poPct(po.po),poPct(po.div)].forEach(function(v,k){var td=document.createElement('td');td.textContent=v;if(k>=2)td.className='num';tr.appendChild(td)});tb.appendChild(tr)});
+    [x.n,x.has?x.w+'-'+x.l:'n/a',x.pct<0?'':x.pct.toFixed(3).replace(/^0/,''),'#'+x.rk].forEach(function(v,k){var td=document.createElement('td');td.textContent=v;if(k>=2)td.className='num';tr.appendChild(td)});tb.appendChild(tr)});
   w.hidden=false;$('standNote').textContent=cf+': '+rows.length+' teams, sorted by win percentage.';
 }
 function renderLog(){
@@ -687,9 +638,7 @@ function openTeam(n,tab){
   var ti=document.createElement('div');ti.className='ti';
   var tn=document.createElement('div');tn.className='tn';tn.textContent=n;ti.appendChild(tn);
   var r=S.rec[n]||schedRec(n)||{},rk=document.createElement('div');rk.className='ts';
-  var by=byName.get(n);rk.textContent='#'+rankOf(n)+' power rank · '+(r.w!=null?r.w+'-'+r.l+' · ':'')+(by?by.c:'');ti.appendChild(rk);
-  try{var po=playoffOdds(),pv=po[n];if(pv){var pr=document.createElement('div');pr.className='ts';var dl=poChange(n,po);pr.textContent='Playoffs '+poPct(pv.po)+' · Division '+poPct(pv.div)+' · #1 seed '+poPct(pv.bye)+(dl?' ('+(dl>0?'+':'')+dl+' pts since last results)':'');ti.appendChild(pr)}}catch(e){}
-  head.appendChild(ti);
+  var by=byName.get(n);rk.textContent='#'+rankOf(n)+' power rank · '+(r.w!=null?r.w+'-'+r.l+' · ':'')+(by?by.c:'');ti.appendChild(rk);head.appendChild(ti);
   var x=document.createElement('button');x.className='x';x.textContent='✕';x.setAttribute('aria-label','Close');x.addEventListener('click',closeGame);head.appendChild(x);
   box.appendChild(head);
   var tabs=document.createElement('div');tabs.className='tdtabs';
