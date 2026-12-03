@@ -787,7 +787,7 @@ function renderSections(){
   var sl=$('slateList');sl.textContent='';
   slate.slice(0,14).forEach(function(g){sl.appendChild(cardFor(g,'S'))});
   if(!slate.length){var e3=document.createElement('div');e3.className='small';e3.textContent='No more games on the slate.';sl.appendChild(e3)}
-  $('liveSec').hidden=false;$('recentSec').hidden=false;$('slateSec').hidden=false;
+  $('liveSec').hidden=!PRESSED;$('recentSec').hidden=false;$('slateSec').hidden=false;
 }
 function renderConf(){
   var s=$('confSel');var cs=Array.from(new Set(TEAMS.map(function(t){return t.c}))).sort();
@@ -965,8 +965,10 @@ async function espnFeed(){
   var n=new Date();
   return {v:Math.floor(n.getTime()/1000),asof:n.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',timeZone:'America/Chicago'}).replace(',','')+', '+n.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/Chicago'})+' CT',asofIso:n.toISOString(),games:games};
 }
+var PRESSED='';
+function pressStamp(){var n=new Date();return n.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',timeZone:'America/Chicago'}).replace(',','')+', '+n.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/Chicago'})+' CT'}
 async function updateAll(){
-  var btn=$('updateBtn');btn.disabled=true;$('aiStatus').textContent='Updating scores…';
+  var btn=$('updateBtn');btn.disabled=true;PRESSED=pressStamp();$('aiStatus').textContent='Updating scores…';
   var src='';
   try{
     var d=null;
@@ -985,7 +987,7 @@ loadArchive();
 function refreshAll(){
   sugg=[];
   render();renderSections();renderSugg();renderLog();
-  $('aiStatus').textContent='Scores as of '+ASOF+'.';
+  $('aiStatus').textContent=PRESSED?'Updated '+PRESSED+'.':'';
 }
 
 /* Export */
@@ -1154,7 +1156,7 @@ function lvPbp(pane,g){
 document.addEventListener('visibilitychange',function(){if(!document.hidden&&LV.iv){LV.cd=0;lvSecond()}});
 
 /* Wire up */
-renderConf();render();renderLog();renderSugg();renderSections();$('aiStatus').textContent='Scores as of '+ASOF+'.';
+renderConf();render();renderLog();renderSugg();renderSections();
 $('q').addEventListener('input',render);
 $('confSel').addEventListener('change',render);
 $('undoBtn').addEventListener('click',undo);
